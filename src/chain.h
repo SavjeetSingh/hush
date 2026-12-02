@@ -42,17 +42,20 @@ int vadThreshold(int strength);
 // Strength 0 still takes the edge off (6 dB) rather than doing nothing.
 int attenuationLimit(int strength);
 
+// Mic boost in dB (0..24) as the linear gain PipeWire's mixer takes.
+double boostGain(int boostDb);
+
 // The rumble filter stays in the graph so it can be switched live; "off" is
 // a cutoff below anything audible.
 double highpassFrequency(bool enabled);
 
 // A standalone PipeWire config that runs one filter chain from `microphone`
 // to the Hush Microphone: high-pass, then the engine.
-QByteArray config(const QString &engine, const QString &microphone, int strength, bool highpass);
+QByteArray config(const QString &engine, const QString &microphone, int strength, bool highpass, int boostDb = 0);
 
 // The pw-cli arguments that change strength and rumble on the running chain
 // without restarting it, so apps using the Hush Microphone never lose it.
-QStringList liveParams(const QString &engine, int strength, bool highpass);
+QStringList liveParams(const QString &engine, int strength, bool highpass, int boostDb = 0);
 
 // Peak level of a block of float samples as 0..1 on a -60..0 dBFS scale.
 double level(const float *samples, qsizetype count);

@@ -6,9 +6,9 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
     width: 520
-    height: 740
+    height: 800
     minimumWidth: 460
-    minimumHeight: 680
+    minimumHeight: 740
     visible: true
     title: "Hush"
     color: "#0e0e10"
@@ -48,6 +48,8 @@ ApplicationWindow {
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: { backend.refreshMicrophones(); backend.refreshEngines() } }
     Shortcut { sequence: "E"; context: Qt.ApplicationShortcut; onActivated: win.cycleEngine() }
     Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; onActivated: micBox.popup.open() }
+    Shortcut { sequences: ["Down", "["]; context: Qt.ApplicationShortcut; onActivated: backend.boost -= 1 }
+    Shortcut { sequences: ["Up", "]"]; context: Qt.ApplicationShortcut; onActivated: backend.boost += 1 }
     Shortcut { sequences: ["Left", "-"]; context: Qt.ApplicationShortcut; onActivated: backend.strength -= 5 }
     Shortcut { sequences: ["Right", "+", "="]; context: Qt.ApplicationShortcut; onActivated: backend.strength += 5 }
 
@@ -190,6 +192,25 @@ ApplicationWindow {
 
             RowLayout {
                 Layout.fillWidth: true
+                Label { text: qsTr("Mic boost"); color: "#8a8a90"; font.pixelSize: 13 }
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: qsTr("+%1 dB").arg(backend.boost.toLocaleString(Qt.locale(), 'f', 0))
+                    font.pixelSize: 13
+                    color: theme.accent
+                    property string lang: translator.language
+                }
+            }
+            Slider {
+                Layout.fillWidth: true
+                Layout.topMargin: -14
+                from: 0; to: 24; stepSize: 1
+                value: backend.boost
+                onMoved: backend.boost = value
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
                 Layout.topMargin: -10
                 ColumnLayout {
                     spacing: 0
@@ -265,6 +286,7 @@ ApplicationWindow {
                     model: [
                         ["Space", qsTr("Turn noise removal on or off")],
                         ["← →", qsTr("Lower or raise strength")],
+                        ["↓ ↑", qsTr("Lower or raise mic boost")],
                         ["M", qsTr("Choose the microphone")],
                         ["E", qsTr("Switch engine")],
                         ["H", qsTr("Cut low rumble on or off")],

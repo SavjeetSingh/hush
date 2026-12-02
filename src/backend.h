@@ -41,6 +41,7 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList engines READ engines NOTIFY enginesChanged)
     Q_PROPERTY(QString engine READ engine WRITE setEngine NOTIFY engineChanged)
     Q_PROPERTY(int strength READ strength WRITE setStrength NOTIFY strengthChanged)
+    Q_PROPERTY(int boost READ boost WRITE setBoost NOTIFY boostChanged)
     Q_PROPERTY(bool highpass READ highpass WRITE setHighpass NOTIFY highpassChanged)
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
     Q_PROPERTY(bool isDefault READ isDefault NOTIFY isDefaultChanged)
@@ -60,6 +61,8 @@ public:
     QString engine() const { return m_engine; }
     void setEngine(const QString &engine);
     int strength() const { return m_strength; }
+    int boost() const { return m_boost; }
+    void setBoost(int boostDb);
     bool highpass() const { return m_highpass; }
     bool active() const { return m_active; }
     bool isDefault() const { return m_isDefault; }
@@ -91,6 +94,7 @@ signals:
     void enginesChanged();
     void engineChanged();
     void strengthChanged();
+    void boostChanged();
     void highpassChanged();
     void activeChanged();
     void isDefaultChanged();
@@ -115,6 +119,7 @@ private:
     QString m_engine;
     int m_strength = 70;
     bool m_highpass = true;
+    int m_boost = 0;
     bool m_active = false;
     bool m_isDefault = false;
     bool m_listening = false;

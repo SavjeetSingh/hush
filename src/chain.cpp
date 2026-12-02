@@ -72,6 +72,11 @@ int attenuationLimit(int strength)
     return qRound(6 + qBound(0, strength, 100) * 0.94);
 }
 
+double boostGain(int boostDb)
+{
+    return std::pow(10.0, qBound(0, boostDb, 24) / 20.0);
+}
+
 double highpassFrequency(bool enabled)
 {
     return enabled ? 80.0 : 5.0;
@@ -105,8 +110,9 @@ static QByteArray strengthParam(const QString &engine, int strength)
         : "\"nr:VAD Threshold (%)\" " + QByteArray::number(vadThreshold(strength));
 }
 
-QByteArray config(const QString &engine, const QString &microphone, int strength, bool highpass)
+QByteArray config(const QString &engine, const QString &microphone, int strength, bool highpass, int boostDb)
 {
+    const QByteArray gain = QByteArray::number(boostGain(boostDb), 'f', 4);
     const QByteArray hp = QByteArray::number(highpassFrequency(highpass), 'f', 1);
     // An absolute plugin path when it's installed, so LADSPA_PATH can't pick
     // up a different copy; the bare name otherwise, for PipeWire to search.
@@ -133,11 +139,17 @@ QByteArray config(const QString &engine, const QString &microphone, int strength
           "      media.name       = " + quoted(NodeDescription) + "\n"
           "      filter.graph = {\n"
           "        nodes = [\n"
+          "          # Boost first: quiet headset mics need it, and both engines\n"
+          "          # judge speech better at a healthy level.\n"
+          "          { type = builtin name = pre label = mixer control = { \"Gain 1\" = " + gain + " } }\n"
           "          { type = builtin name = hp label = bq_highpass control = { \"Freq\" = " + hp + " \"Q\" = 0.707 } }\n"
         + engineNode(engine, plugin, strength)
         + "        ]\n"
-          "        links = [ { output = \"hp:Out\" input = " + quoted(input) + " } ]\n"
-          "        inputs  = [ \"hp:In\" ]\n"
+          "        links = [\n"
+          "          { output = \"pre:Out\" input = \"hp:In\" }\n"
+          "          { output = \"hp:Out\" input = " + quoted(input) + " }\n"
+          "        ]\n"
+          "        inputs  = [ \"pre:In 1\" ]\n"
           "        outputs = [ " + quoted(output) + " ]\n"
           "      }\n"
           "      # Both engines are built for 48 kHz audio.\n"
@@ -164,11 +176,12 @@ QByteArray config(const QString &engine, const QString &microphone, int strength
           "]\n";
 }
 
-QStringList liveParams(const QString &engine, int strength, bool highpass)
+QStringList liveParams(const QString &engine, int strength, bool highpass, int boostDb)
 {
-    const QString params = QString("{ params = [ %1 \"hp:Freq\" %2 ] }")
+    const QString params = QString("{ params = [ %1 \"hp:Freq\" %2 \"pre:Gain 1\" %3 ] }")
                                .arg(QString::fromUtf8(strengthParam(engine, strength)))
-                               .arg(highpassFrequency(highpass), 0, 'f', 1);
+                               .arg(highpassFrequency(highpass), 0, 'f', 1)
+                               .arg(boostGain(boostDb), 0, 'f', 4);
     return {"set-param", CaptureName, "Props", params};
 }
 

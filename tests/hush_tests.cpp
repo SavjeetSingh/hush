@@ -81,9 +81,21 @@ private slots:
         QCOMPARE(args[0], QString("set-param"));
         QCOMPARE(args[1], QString("hush_mic.capture"));
         QCOMPARE(args[2], QString("Props"));
-        QCOMPARE(args[3], QString("{ params = [ \"nr:VAD Threshold (%)\" 95 \"hp:Freq\" 5.0 ] }"));
-        QCOMPARE(Chain::liveParams(Chain::DeepFilter, 0, true)[3],
-                 QString("{ params = [ \"nr:Attenuation Limit (dB)\" 6 \"hp:Freq\" 80.0 ] }"));
+        QCOMPARE(args[3], QString("{ params = [ \"nr:VAD Threshold (%)\" 95 \"hp:Freq\" 5.0 \"pre:Gain 1\" 1.0000 ] }"));
+        QCOMPARE(Chain::liveParams(Chain::DeepFilter, 0, true, 20)[3],
+                 QString("{ params = [ \"nr:Attenuation Limit (dB)\" 6 \"hp:Freq\" 80.0 \"pre:Gain 1\" 10.0000 ] }"));
+    }
+
+    void boostIsDecibels()
+    {
+        QCOMPARE(Chain::boostGain(0), 1.0);
+        QVERIFY(qAbs(Chain::boostGain(6) - 1.9953) < 0.001);
+        QCOMPARE(Chain::boostGain(20), 10.0);
+        QCOMPARE(Chain::boostGain(99), Chain::boostGain(24));
+        const QString config = QString::fromUtf8(Chain::config(Chain::DeepFilter, "m", 50, true, 20));
+        QVERIFY(config.contains("label = mixer control = { \"Gain 1\" = 10.0000 }"));
+        QVERIFY(config.contains("inputs  = [ \"pre:In 1\" ]"));
+        QVERIFY(config.contains("{ output = \"pre:Out\" input = \"hp:In\" }"));
     }
 
     void levelsReadInDecibels()

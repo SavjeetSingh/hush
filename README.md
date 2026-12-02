@@ -28,6 +28,7 @@ Microphone. Strength and rumble change live without dropping the mic.
 | --- | --- |
 | Engine | DeepFilterNet or RNNoise. Switching restarts the filter for a moment. |
 | Strength | DeepFilterNet: how much noise it may remove, 6 dB up to no limit. RNNoise: how sure it must be it hears a voice before letting sound through (0–95%). |
+| Mic boost | Up to +24 dB before noise removal, for quiet headset mics. |
 | Cut low rumble | 80 Hz high-pass for fans, traffic, desk bumps. |
 | Listen to myself | Plays the cleaned mic back to you. Use headphones. |
 
@@ -37,6 +38,7 @@ Microphone. Strength and rumble change live without dropping the mic.
 | --- | --- |
 | Space | Turn noise removal on or off |
 | ← → | Lower or raise strength |
+| ↓ ↑ | Lower or raise mic boost |
 | M | Choose the microphone |
 | E | Switch engine |
 | H | Cut low rumble on or off |

@@ -91,6 +91,7 @@ Backend::Backend(QObject *parent)
         m_engine = Chain::findPlugin(Chain::DeepFilter).isEmpty() ? Chain::RNNoise : Chain::DeepFilter;
     m_strength = qBound(0, m_settings.value("strength", 70).toInt(), 100);
     m_highpass = m_settings.value("highpass", true).toBool();
+    m_boost = qBound(0, m_settings.value("boost", 0).toInt(), 24);
 
     tieToParent(m_chain);
     tieToParent(m_loopback);
@@ -139,7 +140,13 @@ Backend::Backend(QObject *parent)
     refreshMicrophones();
 }
 
-Backend::~Backend() { shutdown(); }
+Backend::~Backend()
+{
+    shutdown();
+    for (auto *process : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
+        if (process != &m_chain && process != &m_loopback)
+            process->waitForFinished(1000);
+}
 
 QString Backend::virtualName() const { return tr("Hush Microphone"); }
 
@@ -272,6 +279,18 @@ void Backend::setStrength(int strength)
         m_liveDebounce.start();
 }
 
+void Backend::setBoost(int boostDb)
+{
+    boostDb = qBound(0, boostDb, 24);
+    if (boostDb == m_boost)
+        return;
+    m_boost = boostDb;
+    m_settings.setValue("boost", boostDb);
+    emit boostChanged();
+    if (m_active)
+        m_liveDebounce.start();
+}
+
 void Backend::setHighpass(bool enabled)
 {
     if (enabled == m_highpass)
@@ -285,7 +304,7 @@ void Backend::setHighpass(bool enabled)
 
 void Backend::applyLive()
 {
-    run("pw-cli", Chain::liveParams(m_engine, m_strength, m_highpass), [this](int code, const QByteArray &, const QByteArray &err) {
+    run("pw-cli", Chain::liveParams(m_engine, m_strength, m_highpass, m_boost), [this](int code, const QByteArray &, const QByteArray &err) {
         if (code != 0)
             setError(tr("Couldn't update the noise filter: %1").arg(QString::fromUtf8(err).trimmed()));
     });
@@ -320,7 +339,7 @@ void Backend::startChain()
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/hush";
     QDir().mkpath(directory);
     QSaveFile file(directory + "/hush.conf");
-    if (!file.open(QIODevice::WriteOnly) || file.write(Chain::config(m_engine, m_microphone, m_strength, m_highpass)) < 0
+    if (!file.open(QIODevice::WriteOnly) || file.write(Chain::config(m_engine, m_microphone, m_strength, m_highpass, m_boost)) < 0
         || !file.commit()) {
         setError(tr("Couldn't write %1").arg(file.fileName()));
         return;
