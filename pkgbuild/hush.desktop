@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hush
+Comment=Remove background noise from your microphone
+Exec=hush
+Icon=hush
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+Keywords=microphone;noise;rnnoise;broadcast;mic;
+StartupWMClass=hush
