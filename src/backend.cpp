@@ -85,6 +85,10 @@ Backend::Backend(QObject *parent)
     : QObject(parent), m_settings("hush", "hush")
 {
     m_microphone = m_settings.value("microphone").toString();
+    // DeepFilterNet sounds best, so it's the default whenever it's installed.
+    m_engine = m_settings.value("engine").toString();
+    if (!Chain::engines().contains(m_engine))
+        m_engine = Chain::findPlugin(Chain::DeepFilter).isEmpty() ? Chain::RNNoise : Chain::DeepFilter;
     m_strength = qBound(0, m_settings.value("strength", 70).toInt(), 100);
     m_highpass = m_settings.value("highpass", true).toBool();
 
@@ -129,8 +133,8 @@ Backend::Backend(QObject *parent)
         m_outputMeter.start(Chain::NodeName);
     });
 
-    if (Chain::findRnnoise().isEmpty())
-        setError(tr("RNNoise isn't installed. Install it with: omarchy-pkg-add noise-suppression-for-voice"));
+    if (Chain::findPlugin(Chain::DeepFilter).isEmpty() && Chain::findPlugin(Chain::RNNoise).isEmpty())
+        setError(tr("No noise remover is installed. Install one with: omarchy-pkg-add deepfilternet-ladspa"));
 
     refreshMicrophones();
 }
@@ -198,19 +202,62 @@ void Backend::setMicrophone(const QString &name)
     emit microphoneChanged();
     // A different source needs a new chain; strength and rumble don't. The
     // default microphone points at hush_mic by name, so it survives this.
-    if (m_active) {
-        const bool wasListening = m_listening;
-        m_stopping = true;
-        m_inputMeter.stop();
-        m_outputMeter.stop();
-        terminate(m_loopback);
-        terminate(m_chain);
-        m_stopping = false;
-        m_active = false;
-        startChain();
-        if (wasListening)
-            QTimer::singleShot(700, this, &Backend::toggleListening);
+    if (m_active)
+        restartChain();
+}
+
+// Replaces the running chain without handing back the default microphone:
+// it points at hush_mic by name, which is back a moment later.
+void Backend::restartChain()
+{
+    const bool wasListening = m_listening;
+    m_stopping = true;
+    m_meterDelay.stop();
+    m_inputMeter.stop();
+    m_outputMeter.stop();
+    terminate(m_loopback);
+    terminate(m_chain);
+    m_stopping = false;
+    m_active = false;
+    startChain();
+    if (wasListening && m_active)
+        QTimer::singleShot(700, this, &Backend::toggleListening);
+    if (!m_active)
+        emit activeChanged();
+}
+
+QVariantList Backend::engines() const
+{
+    QVariantList result;
+    for (const auto &id : Chain::engines()) {
+        const bool deep = id == Chain::DeepFilter;
+        result.append(QVariantMap{
+            {"id", id},
+            {"name", deep ? QStringLiteral("DeepFilterNet") : QStringLiteral("RNNoise")},
+            {"detail", deep ? tr("Best quality. A deep-learning model, closest to NVIDIA Broadcast.")
+                            : tr("Lightest on the CPU, with the lowest delay.")},
+            {"installed", !Chain::findPlugin(id).isEmpty()},
+            {"package", Chain::packageName(id)},
+        });
     }
+    return result;
+}
+
+void Backend::refreshEngines()
+{
+    emit enginesChanged();
+}
+
+void Backend::setEngine(const QString &engine)
+{
+    if (engine == m_engine || !Chain::engines().contains(engine))
+        return;
+    m_engine = engine;
+    m_settings.setValue("engine", engine);
+    emit engineChanged();
+    // The engines are different graphs, so switching needs a new chain.
+    if (m_active)
+        restartChain();
 }
 
 void Backend::setStrength(int strength)
@@ -238,7 +285,7 @@ void Backend::setHighpass(bool enabled)
 
 void Backend::applyLive()
 {
-    run("pw-cli", Chain::liveParams(m_strength, m_highpass), [this](int code, const QByteArray &, const QByteArray &err) {
+    run("pw-cli", Chain::liveParams(m_engine, m_strength, m_highpass), [this](int code, const QByteArray &, const QByteArray &err) {
         if (code != 0)
             setError(tr("Couldn't update the noise filter: %1").arg(QString::fromUtf8(err).trimmed()));
     });
@@ -258,8 +305,9 @@ void Backend::setActive(bool active)
 
 void Backend::startChain()
 {
-    if (Chain::findRnnoise().isEmpty()) {
-        setError(tr("RNNoise isn't installed. Install it with: omarchy-pkg-add noise-suppression-for-voice"));
+    if (Chain::findPlugin(m_engine).isEmpty()) {
+        setError(tr("%1 isn't installed. Install it with: omarchy-pkg-add %2")
+                     .arg(m_engine == Chain::DeepFilter ? "DeepFilterNet" : "RNNoise", Chain::packageName(m_engine)));
         return;
     }
     if (m_microphone.isEmpty()) {
@@ -272,7 +320,7 @@ void Backend::startChain()
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/hush";
     QDir().mkpath(directory);
     QSaveFile file(directory + "/hush.conf");
-    if (!file.open(QIODevice::WriteOnly) || file.write(Chain::config(m_microphone, m_strength, m_highpass)) < 0
+    if (!file.open(QIODevice::WriteOnly) || file.write(Chain::config(m_engine, m_microphone, m_strength, m_highpass)) < 0
         || !file.commit()) {
         setError(tr("Couldn't write %1").arg(file.fileName()));
         return;

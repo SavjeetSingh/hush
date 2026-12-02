@@ -9,6 +9,36 @@
 
 namespace Chain {
 
+QStringList engines()
+{
+    return {DeepFilter, RNNoise};
+}
+
+QString pluginFile(const QString &engine)
+{
+    return engine == DeepFilter ? "libdeep_filter_ladspa.so" : "librnnoise_ladspa.so";
+}
+
+QString packageName(const QString &engine)
+{
+    return engine == DeepFilter ? "deepfilternet-ladspa" : "noise-suppression-for-voice";
+}
+
+QString findPlugin(const QString &engine, const QStringList &searchPath)
+{
+    QStringList directories = searchPath;
+    if (directories.isEmpty()) {
+        directories = qEnvironmentVariable("LADSPA_PATH").split(':', Qt::SkipEmptyParts);
+        directories << "/usr/lib/ladspa" << "/usr/lib64/ladspa" << "/usr/local/lib/ladspa";
+    }
+    for (const auto &directory : directories) {
+        const QString path = directory + "/" + pluginFile(engine);
+        if (QFileInfo::exists(path))
+            return path;
+    }
+    return {};
+}
+
 QVariantList parseMicrophones(const QByteArray &pactlJson)
 {
     QVariantList result;
@@ -37,6 +67,11 @@ int vadThreshold(int strength)
     return qRound(qBound(0, strength, 100) * 0.95);
 }
 
+int attenuationLimit(int strength)
+{
+    return qRound(6 + qBound(0, strength, 100) * 0.94);
+}
+
 double highpassFrequency(bool enabled)
 {
     return enabled ? 80.0 : 5.0;
@@ -51,10 +86,35 @@ static QByteArray quoted(const QString &text)
     return "\"" + escaped.toUtf8() + "\"";
 }
 
-QByteArray config(const QString &microphone, int strength, bool highpass)
+// The engine's graph node, always named "nr" so links and live parameters
+// read the same for both, and its own strength control.
+static QByteArray engineNode(const QString &engine, const QString &plugin, int strength)
 {
-    const QByteArray vad = QByteArray::number(vadThreshold(strength));
+    if (engine == DeepFilter)
+        return "          { type = ladspa name = nr plugin = " + quoted(plugin) + " label = deep_filter_mono\n"
+               "            control = { \"Attenuation Limit (dB)\" = " + QByteArray::number(attenuationLimit(strength)) + " } }\n";
+    return "          { type = ladspa name = nr plugin = " + quoted(plugin) + " label = noise_suppressor_mono\n"
+           "            control = { \"VAD Threshold (%)\" = " + QByteArray::number(vadThreshold(strength))
+           + " \"VAD Grace Period (ms)\" = 200 \"Retroactive VAD Grace (ms)\" = 50 } }\n";
+}
+
+static QByteArray strengthParam(const QString &engine, int strength)
+{
+    return engine == DeepFilter
+        ? "\"nr:Attenuation Limit (dB)\" " + QByteArray::number(attenuationLimit(strength))
+        : "\"nr:VAD Threshold (%)\" " + QByteArray::number(vadThreshold(strength));
+}
+
+QByteArray config(const QString &engine, const QString &microphone, int strength, bool highpass)
+{
     const QByteArray hp = QByteArray::number(highpassFrequency(highpass), 'f', 1);
+    // An absolute plugin path when it's installed, so LADSPA_PATH can't pick
+    // up a different copy; the bare name otherwise, for PipeWire to search.
+    QString plugin = findPlugin(engine);
+    if (plugin.isEmpty())
+        plugin = pluginFile(engine).chopped(3);
+    const QByteArray input = engine == DeepFilter ? "nr:Audio In" : "nr:Input";
+    const QByteArray output = engine == DeepFilter ? "nr:Audio Out" : "nr:Output";
     return QByteArray()
         + "# Written by Hush each time it starts. Changes here are overwritten.\n\n"
           "context.properties = { log.level = 2 }\n\n"
@@ -74,13 +134,13 @@ QByteArray config(const QString &microphone, int strength, bool highpass)
           "      filter.graph = {\n"
           "        nodes = [\n"
           "          { type = builtin name = hp label = bq_highpass control = { \"Freq\" = " + hp + " \"Q\" = 0.707 } }\n"
-          "          { type = ladspa name = rnnoise plugin = \"librnnoise_ladspa\" label = noise_suppressor_mono\n"
-          "            control = { \"VAD Threshold (%)\" = " + vad + " \"VAD Grace Period (ms)\" = 200 \"Retroactive VAD Grace (ms)\" = 50 } }\n"
-          "        ]\n"
-          "        links = [ { output = \"hp:Out\" input = \"rnnoise:Input\" } ]\n"
+        + engineNode(engine, plugin, strength)
+        + "        ]\n"
+          "        links = [ { output = \"hp:Out\" input = " + quoted(input) + " } ]\n"
           "        inputs  = [ \"hp:In\" ]\n"
-          "        outputs = [ \"rnnoise:Output\" ]\n"
+          "        outputs = [ " + quoted(output) + " ]\n"
           "      }\n"
+          "      # Both engines are built for 48 kHz audio.\n"
           "      audio.rate     = 48000\n"
           "      audio.channels = 1\n"
           "      audio.position = [ MONO ]\n"
@@ -104,10 +164,10 @@ QByteArray config(const QString &microphone, int strength, bool highpass)
           "]\n";
 }
 
-QStringList liveParams(int strength, bool highpass)
+QStringList liveParams(const QString &engine, int strength, bool highpass)
 {
-    const QString params = QString("{ params = [ \"rnnoise:VAD Threshold (%)\" %1 \"hp:Freq\" %2 ] }")
-                               .arg(vadThreshold(strength))
+    const QString params = QString("{ params = [ %1 \"hp:Freq\" %2 ] }")
+                               .arg(QString::fromUtf8(strengthParam(engine, strength)))
                                .arg(highpassFrequency(highpass), 0, 'f', 1);
     return {"set-param", CaptureName, "Props", params};
 }
@@ -121,21 +181,6 @@ double level(const float *samples, qsizetype count)
         return 0;
     const double db = 20.0 * std::log10(peak);
     return qBound(0.0, (db + 60.0) / 60.0, 1.0);
-}
-
-QString findRnnoise(const QStringList &searchPath)
-{
-    QStringList directories = searchPath;
-    if (directories.isEmpty()) {
-        directories = qEnvironmentVariable("LADSPA_PATH").split(':', Qt::SkipEmptyParts);
-        directories << "/usr/lib/ladspa" << "/usr/lib64/ladspa" << "/usr/local/lib/ladspa";
-    }
-    for (const auto &directory : directories) {
-        const QString path = directory + "/librnnoise_ladspa.so";
-        if (QFileInfo::exists(path))
-            return path;
-    }
-    return {};
 }
 
 } // namespace Chain

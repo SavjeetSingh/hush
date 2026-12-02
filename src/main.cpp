@@ -16,11 +16,12 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
-    // `hush config <microphone> [strength]` prints the PipeWire config Hush
-    // would run, without starting anything, for checking it by hand.
+    // `hush config <microphone> [strength] [deepfilter|rnnoise]` prints the
+    // PipeWire config Hush would run, without starting anything.
     if (argc >= 3 && std::strcmp(argv[1], "config") == 0) {
         const int strength = argc >= 4 ? std::atoi(argv[3]) : 70;
-        const QByteArray text = Chain::config(QString::fromLocal8Bit(argv[2]), strength, true);
+        const QString engine = argc >= 5 ? QString::fromLocal8Bit(argv[4]) : Chain::DeepFilter;
+        const QByteArray text = Chain::config(engine, QString::fromLocal8Bit(argv[2]), strength, true);
         std::fwrite(text.constData(), 1, text.size(), stdout);
         return 0;
     }

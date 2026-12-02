@@ -5,6 +5,7 @@ pkgdesc='Remove background noise from your microphone'
 arch=('x86_64' 'aarch64')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'pipewire' 'pipewire-pulse' 'libpulse' 'noise-suppression-for-voice')
+optdepends=('deepfilternet-ladspa: DeepFilterNet engine, the best-sounding noise removal')
 makedepends=('gcc' 'make')
 source=()
 sha256sums=()

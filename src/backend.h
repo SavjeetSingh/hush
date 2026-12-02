@@ -38,6 +38,8 @@ class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList microphones READ microphones NOTIFY microphonesChanged)
     Q_PROPERTY(QString microphone READ microphone WRITE setMicrophone NOTIFY microphoneChanged)
+    Q_PROPERTY(QVariantList engines READ engines NOTIFY enginesChanged)
+    Q_PROPERTY(QString engine READ engine WRITE setEngine NOTIFY engineChanged)
     Q_PROPERTY(int strength READ strength WRITE setStrength NOTIFY strengthChanged)
     Q_PROPERTY(bool highpass READ highpass WRITE setHighpass NOTIFY highpassChanged)
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
@@ -54,6 +56,9 @@ public:
 
     QVariantList microphones() const { return m_microphones; }
     QString microphone() const { return m_microphone; }
+    QVariantList engines() const;
+    QString engine() const { return m_engine; }
+    void setEngine(const QString &engine);
     int strength() const { return m_strength; }
     bool highpass() const { return m_highpass; }
     bool active() const { return m_active; }
@@ -69,6 +74,8 @@ public:
     void setHighpass(bool enabled);
 
     Q_INVOKABLE void refreshMicrophones();
+    // Looks for engines again, for after installing one.
+    Q_INVOKABLE void refreshEngines();
     Q_INVOKABLE void toggle();
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void toggleDefault();
@@ -81,6 +88,8 @@ public:
 signals:
     void microphonesChanged();
     void microphoneChanged();
+    void enginesChanged();
+    void engineChanged();
     void strengthChanged();
     void highpassChanged();
     void activeChanged();
@@ -90,6 +99,7 @@ signals:
 
 private:
     void startChain();
+    void restartChain();
     void stopChain();
     void applyLive();
     void pollDefault();
@@ -102,6 +112,7 @@ private:
     QSettings m_settings;
     QVariantList m_microphones;
     QString m_microphone;
+    QString m_engine;
     int m_strength = 70;
     bool m_highpass = true;
     bool m_active = false;

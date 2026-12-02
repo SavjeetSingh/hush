@@ -36,31 +36,54 @@ private slots:
         QCOMPARE(Chain::vadThreshold(-5), 0);
     }
 
-    void configTargetsTheMicrophone()
+    void strengthMapsToAttenuationLimit()
     {
-        const QString config = QString::fromUtf8(Chain::config("alsa_input.usb-mic", 50, true));
+        QCOMPARE(Chain::attenuationLimit(0), 6);
+        QCOMPARE(Chain::attenuationLimit(50), 53);
+        QCOMPARE(Chain::attenuationLimit(100), 100);
+        QCOMPARE(Chain::attenuationLimit(400), 100);
+    }
+
+    void rnnoiseConfigTargetsTheMicrophone()
+    {
+        const QString config = QString::fromUtf8(Chain::config(Chain::RNNoise, "alsa_input.usb-mic", 50, true));
         QVERIFY(config.contains("target.object      = \"alsa_input.usb-mic\""));
         QVERIFY(config.contains("node.name   = \"hush_mic\""));
+        QVERIFY(config.contains("label = noise_suppressor_mono"));
         QVERIFY(config.contains("\"VAD Threshold (%)\" = 48"));
+        QVERIFY(config.contains("input = \"nr:Input\""));
+        QVERIFY(config.contains("outputs = [ \"nr:Output\" ]"));
         QVERIFY(config.contains("\"Freq\" = 80.0"));
         QVERIFY(config.contains("node.dont-fallback = true"));
         QVERIFY(config.contains("node.passive       = true"));
-        QVERIFY(Chain::config("m", 50, false).contains("\"Freq\" = 5.0"));
+        QVERIFY(Chain::config(Chain::RNNoise, "m", 50, false).contains("\"Freq\" = 5.0"));
+    }
+
+    void deepFilterConfigUsesItsPorts()
+    {
+        const QString config = QString::fromUtf8(Chain::config(Chain::DeepFilter, "alsa_input.usb-mic", 50, true));
+        QVERIFY(config.contains("label = deep_filter_mono"));
+        QVERIFY(config.contains("\"Attenuation Limit (dB)\" = 53"));
+        QVERIFY(config.contains("input = \"nr:Audio In\""));
+        QVERIFY(config.contains("outputs = [ \"nr:Audio Out\" ]"));
+        QVERIFY(!config.contains("VAD"));
     }
 
     void configEscapesQuotes()
     {
-        QVERIFY(Chain::config("a\"b", 50, true).contains("\"a\\\"b\""));
+        QVERIFY(Chain::config(Chain::RNNoise, "a\"b", 50, true).contains("\"a\\\"b\""));
     }
 
     void liveParamsTargetTheRunningChain()
     {
-        const QStringList args = Chain::liveParams(100, false);
+        const QStringList args = Chain::liveParams(Chain::RNNoise, 100, false);
         QCOMPARE(args.size(), 4);
         QCOMPARE(args[0], QString("set-param"));
         QCOMPARE(args[1], QString("hush_mic.capture"));
         QCOMPARE(args[2], QString("Props"));
-        QCOMPARE(args[3], QString("{ params = [ \"rnnoise:VAD Threshold (%)\" 95 \"hp:Freq\" 5.0 ] }"));
+        QCOMPARE(args[3], QString("{ params = [ \"nr:VAD Threshold (%)\" 95 \"hp:Freq\" 5.0 ] }"));
+        QCOMPARE(Chain::liveParams(Chain::DeepFilter, 0, true)[3],
+                 QString("{ params = [ \"nr:Attenuation Limit (dB)\" 6 \"hp:Freq\" 80.0 ] }"));
     }
 
     void levelsReadInDecibels()
@@ -73,12 +96,16 @@ private slots:
         QVERIFY(qAbs(Chain::level(quiet, 1) - 0.5) < 0.01);
     }
 
-    void findsRnnoise()
+    void findsEnginePlugins()
     {
         QTemporaryDir dir;
-        QVERIFY(Chain::findRnnoise({dir.path()}).isEmpty());
+        QVERIFY(Chain::findPlugin(Chain::RNNoise, {dir.path()}).isEmpty());
+        QVERIFY(Chain::findPlugin(Chain::DeepFilter, {dir.path()}).isEmpty());
         write(dir.path() + "/librnnoise_ladspa.so", "");
-        QCOMPARE(Chain::findRnnoise({"/nonexistent", dir.path()}), dir.path() + "/librnnoise_ladspa.so");
+        write(dir.path() + "/libdeep_filter_ladspa.so", "");
+        QCOMPARE(Chain::findPlugin(Chain::RNNoise, {"/nonexistent", dir.path()}), dir.path() + "/librnnoise_ladspa.so");
+        QCOMPARE(Chain::findPlugin(Chain::DeepFilter, {dir.path()}), dir.path() + "/libdeep_filter_ladspa.so");
+        QCOMPARE(Chain::packageName(Chain::DeepFilter), QString("deepfilternet-ladspa"));
     }
 
     void themeFallsBack()

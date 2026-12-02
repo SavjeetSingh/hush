@@ -3,22 +3,31 @@
 Removes background noise from your microphone — keyboard clacks, fans, the
 room — like NVIDIA Broadcast's noise removal, on any GPU or none.
 
-Hush adds a **Hush Microphone** to PipeWire: your real mic, cleaned by
-[RNNoise](https://github.com/werman/noise-suppression-for-voice). Pick it in
+Hush adds a **Hush Microphone** to PipeWire: your real mic, cleaned by one
+of two engines:
+
+- **[DeepFilterNet](https://github.com/Rikorose/DeepFilterNet)**, a
+  deep-learning model and the closest to NVIDIA Broadcast. Runs on the CPU.
+  Install with `omarchy-pkg-add deepfilternet-ladspa`.
+- **[RNNoise](https://github.com/werman/noise-suppression-for-voice)**,
+  lighter on the CPU with the lowest delay.
+
+Hush uses DeepFilterNet when it's installed. Pick it in
 Discord, OBS, Zoom, or your browser, or press **D** to make it the default.
 Nothing changes for any app until you do, and turning Hush off (or quitting)
 hands the default back to whatever it was.
 
 ## How it works
 
-Hush runs its own `pipewire -c` filter chain (high-pass → RNNoise), so it
+Hush runs its own `pipewire -c` filter chain (high-pass → DeepFilterNet or RNNoise), so it
 never edits your PipeWire config or Omarchy's Mic FX. The chain is passive:
 the microphone only opens while something is listening to the Hush
 Microphone. Strength and rumble change live without dropping the mic.
 
 | Control | What it does |
 | --- | --- |
-| Strength | How sure RNNoise must be that it hears a voice before letting sound through (VAD threshold 0–95%). Higher cuts more noise between words. |
+| Engine | DeepFilterNet or RNNoise. Switching restarts the filter for a moment. |
+| Strength | DeepFilterNet: how much noise it may remove, 6 dB up to no limit. RNNoise: how sure it must be it hears a voice before letting sound through (0–95%). |
 | Cut low rumble | 80 Hz high-pass for fans, traffic, desk bumps. |
 | Listen to myself | Plays the cleaned mic back to you. Use headphones. |
 
@@ -29,17 +38,18 @@ Microphone. Strength and rumble change live without dropping the mic.
 | Space | Turn noise removal on or off |
 | ← → | Lower or raise strength |
 | M | Choose the microphone |
+| E | Switch engine |
 | H | Cut low rumble on or off |
 | D | Make Hush the default microphone, or undo |
 | L | Listen to yourself |
-| R | Look for microphones again |
+| R | Look for microphones and engines again |
 | ? | Show or hide shortcuts |
 | Q | Quit |
 
 ## Build
 
 Needs `qt6-base`, `qt6-declarative`, `pipewire`, `libpulse` (for `pactl`),
-and `noise-suppression-for-voice`.
+`noise-suppression-for-voice`, and optionally `deepfilternet-ladspa`.
 
 ```sh
 bin/build      # build/hush
@@ -47,5 +57,5 @@ bin/test       # unit tests, offscreen
 bin/install    # makepkg -fsi, adds Hush to the app launcher
 ```
 
-`hush config <microphone> [strength]` prints the PipeWire config Hush would
+`hush config <microphone> [strength] [deepfilter|rnnoise]` prints the PipeWire config Hush would
 run without starting anything.

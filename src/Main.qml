@@ -6,9 +6,9 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
     width: 520
-    height: 620
-    minimumWidth: 440
-    minimumHeight: 560
+    height: 740
+    minimumWidth: 460
+    minimumHeight: 680
     visible: true
     title: "Hush"
     color: "#0e0e10"
@@ -19,6 +19,16 @@ ApplicationWindow {
 
     property bool helpVisible: false
     property bool quitConfirmed: false
+
+    // Steps to the next installed engine.
+    function cycleEngine() {
+        const list = backend.engines
+        const at = list.findIndex(e => e.id === backend.engine)
+        for (let i = 1; i < list.length; ++i) {
+            const next = list[(at + i) % list.length]
+            if (next.installed) { backend.engine = next.id; return }
+        }
+    }
 
     // Quitting removes the Hush Microphone from every app using it, so ask.
     onClosing: (close) => {
@@ -35,7 +45,8 @@ ApplicationWindow {
     Shortcut { sequence: "D"; context: Qt.ApplicationShortcut; onActivated: backend.toggleDefault() }
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: backend.toggleListening() }
     Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; onActivated: backend.highpass = !backend.highpass }
-    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.refreshMicrophones() }
+    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: { backend.refreshMicrophones(); backend.refreshEngines() } }
+    Shortcut { sequence: "E"; context: Qt.ApplicationShortcut; onActivated: win.cycleEngine() }
     Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; onActivated: micBox.popup.open() }
     Shortcut { sequences: ["Left", "-"]; context: Qt.ApplicationShortcut; onActivated: backend.strength -= 5 }
     Shortcut { sequences: ["Right", "+", "="]; context: Qt.ApplicationShortcut; onActivated: backend.strength += 5 }
@@ -109,6 +120,51 @@ ApplicationWindow {
                 currentIndex: indexOfValue(backend.microphone)
                 onActivated: backend.microphone = currentValue
                 displayText: count > 0 ? currentText : qsTr("No microphone found")
+            }
+
+            Label { text: qsTr("Engine"); color: "#8a8a90"; font.pixelSize: 13 }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: -10
+                spacing: 10
+                Repeater {
+                    model: backend.engines
+                    delegate: Rectangle {
+                        id: card
+                        required property var modelData
+                        readonly property bool chosen: backend.engine === modelData.id
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.fillHeight: true
+                        implicitHeight: cardText.implicitHeight + 24
+                        radius: Math.min(6, theme.radius)
+                        color: chosen ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                        border.width: chosen ? 2 : 1
+                        border.color: chosen ? theme.accent : "#2c2c30"
+                        opacity: modelData.installed ? 1 : 0.55
+                        ColumnLayout {
+                            id: cardText
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 3
+                            Label { text: card.modelData.name; font.pixelSize: 15; font.weight: Font.DemiBold; color: card.chosen ? theme.accent : "white" }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 12
+                                color: "#8a8a90"
+                                text: card.modelData.installed ? card.modelData.detail
+                                      : qsTr("Not installed. Run: omarchy-pkg-add %1").arg(card.modelData.package)
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: card.modelData.installed
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: backend.engine = card.modelData.id
+                        }
+                    }
+                }
             }
 
             // Strength, as NVIDIA Broadcast calls it.
@@ -210,10 +266,11 @@ ApplicationWindow {
                         ["Space", qsTr("Turn noise removal on or off")],
                         ["← →", qsTr("Lower or raise strength")],
                         ["M", qsTr("Choose the microphone")],
+                        ["E", qsTr("Switch engine")],
                         ["H", qsTr("Cut low rumble on or off")],
                         ["D", qsTr("Make Hush the default microphone, or undo")],
                         ["L", qsTr("Listen to yourself")],
-                        ["R", qsTr("Look for microphones again")],
+                        ["R", qsTr("Look for microphones and engines again")],
                         ["?", qsTr("Show or hide shortcuts")],
                         ["Q", qsTr("Quit")]
                     ]
