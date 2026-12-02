@@ -32,6 +32,22 @@ Microphone. Strength and rumble change live without dropping the mic.
 | Cut low rumble | 80 Hz high-pass for fans, traffic, desk bumps. |
 | Listen to myself | Plays the cleaned mic back to you. Use headphones. |
 
+## Background and login
+
+With **Keep running when closed** on (the default), closing the window leaves
+noise removal running; open Hush from the launcher to bring the window back.
+**Start at login** adds `~/.config/autostart/hush.desktop`, which starts Hush
+in the background with noise removal on. The level meters only run while the
+window is open, so in the background the microphone and engine are only busy
+while an app is using the Hush Microphone.
+
+Only one copy of Hush runs. From a terminal or a keybinding:
+
+```sh
+hush toggle    # turn noise removal on or off (starts Hush if needed)
+hush quit      # stop Hush and remove the Hush Microphone
+```
+
 ## Shortcuts
 
 | Key | Action |
@@ -46,7 +62,7 @@ Microphone. Strength and rumble change live without dropping the mic.
 | L | Listen to yourself |
 | R | Look for microphones and engines again |
 | ? | Show or hide shortcuts |
-| Q | Quit |
+| Q | Quit Hush completely |
 
 ## Build
 

@@ -3,7 +3,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "autostart.h"
 #include "chain.h"
+#include "instance.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -118,6 +120,37 @@ private slots:
         QCOMPARE(Chain::findPlugin(Chain::RNNoise, {"/nonexistent", dir.path()}), dir.path() + "/librnnoise_ladspa.so");
         QCOMPARE(Chain::findPlugin(Chain::DeepFilter, {dir.path()}), dir.path() + "/libdeep_filter_ladspa.so");
         QCOMPARE(Chain::packageName(Chain::DeepFilter), QString("deepfilternet-ladspa"));
+    }
+
+    void autostartWritesAndRemovesTheEntry()
+    {
+        QTemporaryDir dir;
+        const QString autostart = dir.path() + "/autostart";
+        QVERIFY(!Autostart::enabled(autostart));
+        QVERIFY(Autostart::setEnabled(true, autostart));
+        QVERIFY(Autostart::enabled(autostart));
+        QFile entry(Autostart::path(autostart));
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        const QByteArray text = entry.readAll();
+        QVERIFY(text.contains("Exec=hush --background\n"));
+        QVERIFY(text.startsWith("[Desktop Entry]\n"));
+        QVERIFY(Autostart::setEnabled(false, autostart));
+        QVERIFY(!Autostart::enabled(autostart));
+        QVERIFY(Autostart::setEnabled(false, autostart));
+    }
+
+    void onlyOneInstanceRuns()
+    {
+        const QString name = QString("hush-test-%1").arg(QCoreApplication::applicationPid());
+        Instance first(name), second(name);
+        QVERIFY(!first.send("show"));
+        QVERIFY(first.claim());
+        QVERIFY(!second.claim());
+
+        QSignalSpy received(&first, &Instance::command);
+        QVERIFY(second.send("toggle"));
+        QTRY_COMPARE(received.count(), 1);
+        QCOMPARE(received.first().first().toString(), QString("toggle"));
     }
 
     void themeFallsBack()

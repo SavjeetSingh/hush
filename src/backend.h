@@ -50,6 +50,10 @@ class Backend : public QObject {
     Q_PROPERTY(Meter *inputMeter READ inputMeter CONSTANT)
     Q_PROPERTY(Meter *outputMeter READ outputMeter CONSTANT)
     Q_PROPERTY(QString virtualName READ virtualName CONSTANT)
+    Q_PROPERTY(bool keepRunning READ keepRunning WRITE setKeepRunning NOTIFY keepRunningChanged)
+    Q_PROPERTY(bool startAtLogin READ startAtLogin WRITE setStartAtLogin NOTIFY startAtLoginChanged)
+    // Set by the window while it's visible; meters only run then.
+    Q_PROPERTY(bool metering READ metering WRITE setMetering NOTIFY meteringChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -72,6 +76,13 @@ public:
     Meter *outputMeter() { return &m_outputMeter; }
     QString virtualName() const;
 
+    bool keepRunning() const { return m_keepRunning; }
+    void setKeepRunning(bool keep);
+    bool startAtLogin() const;
+    void setStartAtLogin(bool start);
+    bool metering() const { return m_metering; }
+    void setMetering(bool metering);
+
     void setMicrophone(const QString &name);
     void setStrength(int strength);
     void setHighpass(bool enabled);
@@ -88,6 +99,11 @@ public:
     // Stops the filter chain and hands the default microphone back; run on quit.
     Q_INVOKABLE void shutdown();
 
+    // Leaves the event loop without asking the window to close first: with
+    // background mode on, the window answers a close by hiding, which would
+    // otherwise cancel the quit.
+    Q_INVOKABLE void quit();
+
 signals:
     void microphonesChanged();
     void microphoneChanged();
@@ -100,9 +116,13 @@ signals:
     void isDefaultChanged();
     void listeningChanged();
     void errorChanged();
+    void keepRunningChanged();
+    void startAtLoginChanged();
+    void meteringChanged();
 
 private:
     void startChain();
+    void updateMeters();
     void restartChain();
     void stopChain();
     void applyLive();
@@ -124,6 +144,10 @@ private:
     bool m_isDefault = false;
     bool m_listening = false;
     bool m_stopping = false;
+    bool m_keepRunning = true;
+    bool m_metering = false;
+    bool m_listed = false;
+    bool m_pendingStart = false;
     QString m_error;
 
     QProcess m_chain;

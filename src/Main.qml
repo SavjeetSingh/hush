@@ -6,10 +6,11 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
     width: 520
-    height: 800
+    height: 860
     minimumWidth: 460
-    minimumHeight: 740
-    visible: true
+    minimumHeight: 840
+    // Hidden when started at login; the launcher brings it forward.
+    visible: !startHidden
     title: "Hush"
     color: "#0e0e10"
 
@@ -30,17 +31,26 @@ ApplicationWindow {
         }
     }
 
-    // Quitting removes the Hush Microphone from every app using it, so ask.
+    // Closing the window keeps Hush working in the background when asked to.
+    // Otherwise quitting removes the Hush Microphone from every app using it,
+    // so ask first.
     onClosing: (close) => {
-        if (backend.active && !quitConfirmed) {
-            close.accepted = false
+        close.accepted = false
+        if (quitConfirmed || !backend.active)
+            backend.quit()
+        else if (backend.keepRunning)
+            win.hide()
+        else
             quitDialog.open()
-        }
     }
+
+    // Meters keep the microphone open, so they only run while visible.
+    Binding { target: backend; property: "metering"; value: win.visible }
 
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; enabled: win.helpVisible; onActivated: win.helpVisible = false }
-    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: win.close() }
+    // Q quits for good, even with background mode on.
+    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: backend.active ? quitDialog.open() : backend.quit() }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: backend.toggle() }
     Shortcut { sequence: "D"; context: Qt.ApplicationShortcut; onActivated: backend.toggleDefault() }
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: backend.toggleListening() }
@@ -60,8 +70,8 @@ ApplicationWindow {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 28
-            spacing: 18
+            anchors.margins: 24
+            spacing: 14
 
             // Header: name, and the one switch that matters.
             RowLayout {
@@ -126,10 +136,21 @@ ApplicationWindow {
 
             Label { text: qsTr("Engine"); color: "#8a8a90"; font.pixelSize: 13 }
             RowLayout {
+                id: engineRow
                 Layout.fillWidth: true
                 Layout.topMargin: -10
                 spacing: 10
+                // Both cards as tall as the taller one's text, and no taller.
+                readonly property real cardHeight: {
+                    let h = 0
+                    for (let i = 0; i < engineCards.count; ++i) {
+                        const card = engineCards.itemAt(i)
+                        if (card) h = Math.max(h, card.implicitHeight)
+                    }
+                    return h
+                }
                 Repeater {
+                    id: engineCards
                     model: backend.engines
                     delegate: Rectangle {
                         id: card
@@ -137,7 +158,8 @@ ApplicationWindow {
                         readonly property bool chosen: backend.engine === modelData.id
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        Layout.fillHeight: true
+                        Layout.preferredHeight: engineRow.cardHeight
+                        Layout.minimumHeight: engineRow.cardHeight
                         implicitHeight: cardText.implicitHeight + 24
                         radius: Math.min(6, theme.radius)
                         color: chosen ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
@@ -254,6 +276,39 @@ ApplicationWindow {
                 }
             }
 
+            // Background and login.
+            Rectangle { Layout.fillWidth: true; height: 1; color: "#222226" }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: -6
+                ColumnLayout {
+                    spacing: 0
+                    Layout.fillWidth: true
+                    Label { text: qsTr("Keep running when closed"); font.pixelSize: 15 }
+                    Label {
+                        text: qsTr("Closing the window leaves noise removal on. Open Hush again from the launcher.")
+                        color: "#8a8a90"; font.pixelSize: 12
+                        wrapMode: Text.Wrap; Layout.fillWidth: true
+                    }
+                }
+                Switch { checked: backend.keepRunning; onToggled: backend.keepRunning = checked }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: -10
+                ColumnLayout {
+                    spacing: 0
+                    Layout.fillWidth: true
+                    Label { text: qsTr("Start at login"); font.pixelSize: 15 }
+                    Label {
+                        text: qsTr("Starts in the background with noise removal on.")
+                        color: "#8a8a90"; font.pixelSize: 12
+                        wrapMode: Text.Wrap; Layout.fillWidth: true
+                    }
+                }
+                Switch { checked: backend.startAtLogin; onToggled: backend.startAtLogin = checked }
+            }
+
             Item { Layout.fillHeight: true }
 
             Label {
@@ -294,7 +349,7 @@ ApplicationWindow {
                         ["L", qsTr("Listen to yourself")],
                         ["R", qsTr("Look for microphones and engines again")],
                         ["?", qsTr("Show or hide shortcuts")],
-                        ["Q", qsTr("Quit")]
+                        ["Q", qsTr("Quit Hush completely")]
                     ]
                     delegate: RowLayout {
                         Layout.columnSpan: 2
@@ -327,6 +382,6 @@ ApplicationWindow {
             Button { text: qsTr("Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
             Button { text: qsTr("Quit"); highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
         }
-        onAccepted: { win.quitConfirmed = true; win.close() }
+        onAccepted: { win.quitConfirmed = true; backend.quit() }
     }
 }

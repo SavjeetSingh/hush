@@ -1,6 +1,8 @@
 #include "backend.h"
+#include "autostart.h"
 #include "chain.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -92,6 +94,7 @@ Backend::Backend(QObject *parent)
     m_strength = qBound(0, m_settings.value("strength", 70).toInt(), 100);
     m_highpass = m_settings.value("highpass", true).toBool();
     m_boost = qBound(0, m_settings.value("boost", 0).toInt(), 24);
+    m_keepRunning = m_settings.value("keepRunning", true).toBool();
 
     tieToParent(m_chain);
     tieToParent(m_loopback);
@@ -127,12 +130,7 @@ Backend::Backend(QObject *parent)
     // The Hush Microphone takes a moment to appear after PipeWire starts.
     m_meterDelay.setSingleShot(true);
     m_meterDelay.setInterval(600);
-    connect(&m_meterDelay, &QTimer::timeout, this, [this] {
-        if (!m_active)
-            return;
-        m_inputMeter.start(m_microphone);
-        m_outputMeter.start(Chain::NodeName);
-    });
+    connect(&m_meterDelay, &QTimer::timeout, this, &Backend::updateMeters);
 
     if (Chain::findPlugin(Chain::DeepFilter).isEmpty() && Chain::findPlugin(Chain::RNNoise).isEmpty())
         setError(tr("No noise remover is installed. Install one with: omarchy-pkg-add deepfilternet-ladspa"));
@@ -146,6 +144,55 @@ Backend::~Backend()
     for (auto *process : findChildren<QProcess *>(Qt::FindDirectChildrenOnly))
         if (process != &m_chain && process != &m_loopback)
             process->waitForFinished(1000);
+}
+
+// The meters record from both microphones, which keeps the real one open and
+// the engine working even when no app uses the Hush Microphone. So they only
+// run while someone is looking at them.
+void Backend::updateMeters()
+{
+    if (m_active && m_metering) {
+        if (!m_meterDelay.isActive()) {
+            m_inputMeter.start(m_microphone);
+            m_outputMeter.start(Chain::NodeName);
+        }
+    } else {
+        m_meterDelay.stop();
+        m_inputMeter.stop();
+        m_outputMeter.stop();
+    }
+}
+
+void Backend::setMetering(bool metering)
+{
+    if (metering == m_metering)
+        return;
+    m_metering = metering;
+    emit meteringChanged();
+    updateMeters();
+}
+
+void Backend::setKeepRunning(bool keep)
+{
+    if (keep == m_keepRunning)
+        return;
+    m_keepRunning = keep;
+    m_settings.setValue("keepRunning", keep);
+    emit keepRunningChanged();
+}
+
+bool Backend::startAtLogin() const
+{
+    return Autostart::enabled();
+}
+
+void Backend::setStartAtLogin(bool start)
+{
+    if (start == startAtLogin())
+        return;
+    if (!Autostart::setEnabled(start))
+        setError(tr("Couldn't change %1").arg(Autostart::path()));
+    emit startAtLoginChanged();
 }
 
 QString Backend::virtualName() const { return tr("Hush Microphone"); }
@@ -179,12 +226,15 @@ void Backend::refreshMicrophones()
         m_microphones = Chain::parseMicrophones(out);
         emit microphonesChanged();
 
-        // Keep the saved choice while it's plugged in; otherwise prefer a USB
-        // headset or mic over the onboard input, which is usually the noisy one.
+        // Keep a saved choice even while it's unplugged: the filter waits for
+        // it, so a headset plugged in after login still gets cleaned. With no
+        // choice yet, prefer a USB headset or mic over the onboard input,
+        // which is usually the noisy one.
         bool present = false;
         for (const auto &m : m_microphones)
             present |= m.toMap().value("name").toString() == m_microphone;
-        if (!present && !m_microphones.isEmpty()) {
+        const bool saved = !m_settings.value("microphone").toString().isEmpty();
+        if (!present && !saved && !m_microphones.isEmpty()) {
             QString pick = m_microphones.first().toMap().value("name").toString();
             for (const auto &m : m_microphones)
                 if (m.toMap().value("name").toString().contains("usb")) {
@@ -195,8 +245,13 @@ void Backend::refreshMicrophones()
             m_microphone = pick;
             emit microphoneChanged();
         }
-        if (m_microphones.isEmpty())
+        if (m_microphones.isEmpty() && m_microphone.isEmpty())
             setError(tr("No microphone found. Plug one in and press R."));
+        m_listed = true;
+        if (m_pendingStart) {
+            m_pendingStart = false;
+            startChain();
+        }
     });
 }
 
@@ -329,6 +384,12 @@ void Backend::startChain()
                      .arg(m_engine == Chain::DeepFilter ? "DeepFilterNet" : "RNNoise", Chain::packageName(m_engine)));
         return;
     }
+    if (m_microphone.isEmpty() && !m_listed) {
+        // Started before the microphones were listed (at login); go on once
+        // they are.
+        m_pendingStart = true;
+        return;
+    }
     if (m_microphone.isEmpty()) {
         setError(tr("Pick a microphone first."));
         return;
@@ -345,6 +406,10 @@ void Backend::startChain()
         return;
     }
 
+    // What Hush last ran on is what it uses at login, even if that device
+    // isn't plugged in yet then.
+    m_settings.setValue("microphone", m_microphone);
+
     clearError();
     m_chain.start("pipewire", {"-c", file.fileName()});
     m_active = true;
@@ -356,6 +421,7 @@ void Backend::startChain()
 
 void Backend::stopChain()
 {
+    m_pendingStart = false;
     m_meterDelay.stop();
     m_liveDebounce.stop();
     m_defaultPoll.stop();
@@ -438,6 +504,11 @@ void Backend::toggleListening()
         "-i", "{ node.dont-reconnect = true node.dont-fallback = true }"});
     m_listening = true;
     emit listeningChanged();
+}
+
+void Backend::quit()
+{
+    QCoreApplication::exit(0);
 }
 
 void Backend::shutdown()
